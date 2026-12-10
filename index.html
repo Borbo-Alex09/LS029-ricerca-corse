@@ -1,0 +1,1585 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LS029 · Ricerca corse</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>
+:root{--blue:#087fc1;--deep:#075b91;--pale:#eaf6fc;--line:#dce7ee;--ink:#172b3a}*{box-sizing:border-box}body{margin:0;background:#f4f7f9;color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}.top{background:linear-gradient(120deg,#087fc1,#075b91);color:white;padding:28px max(20px,calc((100vw - 1180px)/2)) 25px}.top small{opacity:.85;letter-spacing:.08em;font-weight:700}.top h1{margin:5px 0;font-size:30px}.top p{margin:0;opacity:.9}.wrap{max-width:1180px;margin:22px auto;padding:0 18px}.panel{background:white;border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px;box-shadow:0 4px 18px #18384b0a}.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.field label{display:block;font-weight:700;margin-bottom:6px}.field select{width:100%;padding:12px;border:1px solid #cbd9e2;border-radius:9px;background:white;font:inherit}.muted{color:#607586;font-size:13px}.count{font-weight:700;color:var(--deep);margin:14px 0 8px}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:620px}th,td{text-align:left;padding:11px 12px;border-bottom:1px solid #e8eef2}th{font-size:12px;color:#597080;text-transform:uppercase;letter-spacing:.04em;background:#f7fafc}tbody tr{cursor:pointer}tbody tr:hover{background:#f0f8fc}tbody tr.active{background:#e5f4fc;box-shadow:inset 3px 0 var(--blue)}.tag{display:inline-block;background:#e8f4fb;color:#075b91;border-radius:20px;padding:3px 8px;font-size:12px;font-weight:700}.maphead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}.maphead h2{margin:0;font-size:20px}#map{height:510px;border-radius:12px;border:1px solid var(--line);z-index:1}.empty{padding:24px;text-align:center;color:#607586;background:#f8fafb;border-radius:10px}.foot{text-align:center;color:#748694;font-size:12px;padding:18px}.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#607586;margin-top:10px}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#087fc1;margin-right:5px}@media(max-width:650px){.controls{grid-template-columns:1fr}.top h1{font-size:25px}#map{height:430px}}
+</style></head><body><header class="top"><small>ORARI INVERNALI</small><h1>Linea LS029</h1><p>Ricerca corse e visualizzazione interattiva dei percorsi</p></header><main class="wrap"><section class="panel"><div class="controls"><div class="field"><label for="direction">Direzione</label><select id="direction"><option value="Brescia Autostazione">BRESCIA Autostazione</option><option value="Ome – Monticelli Brusati">MONTICELLI IV Novembre - OME Provinciale/Marconi</option></select></div><div class="field"><label for="stop">Fermata di partenza</label><select id="stop"><option value="">Seleziona prima una direzione</option></select></div><div class="field"><label for="dayType">Tipo di giornata</label><select id="dayType"><option value="weekday">Lunedì–Venerdì</option><option value="saturday">Sabato</option><option value="holiday">Festivo</option></select></div></div><p class="muted" id="dayInfo">Seleziona il tipo di giornata.</p></section><section class="panel"><div class="count" id="count">Seleziona una fermata per visualizzare le corse.</div><div class="tablewrap"><table><thead><tr><th>Linea</th><th>Partenza</th><th>Orario</th><th>Destinazione</th><th>Tipo corsa</th><th>Veletta</th></tr></thead><tbody id="results"><tr><td colspan="6"><div class="empty">Nessuna fermata selezionata.</div></td></tr></tbody></table></div></section><section class="panel"><div class="maphead"><h2 id="maptitle">Mappa del percorso</h2></div><div id="map"></div><div class="legend"><span><i class="dot"></i>Tracciato della corsa selezionata</span></div></section><div class="foot">LS029 · Orario invernale · Dati ricavati dai file forniti</div></main><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script><script>
+/* ============================================================
+   DATI ORARI LS029
+   Modifica le corse nelle tre sezioni qui sotto.
+
+   Per aggiungere una corsa:
+   - copia un oggetto completo { ... } e incollalo nella sezione giusta;
+   - cambia id rendendolo univoco (es. SAB-01, FEST-01);
+   - imposta direction con uno dei due valori già presenti;
+   - inserisci gli orari SOLO per le fermate servite;
+   - veletta contiene il codice visualizzato nella colonna Veletta.
+
+   Le chiavi di times devono usare ESATTAMENTE i nomi delle fermate
+   presenti in START_STOPS e nel resto del quadro orario.
+   Per ogni corsa, mapFile indica il KMZ presente nella cartella mappe.
+   ============================================================ */
+/* ============================================================
+   ORARI DELLE CORSE
+
+   Per aggiungere o modificare una corsa, intervieni soltanto qui.
+   Campi:
+   - id: codice univoco della corsa
+   - direction: direzione (non modificare la dicitura)
+   - departureStop: fermata da cui parte la corsa
+   - departureTime: orario di partenza
+   - destination: destinazione finale
+   - veletta: codice visualizzato sul bus
+   - type: SCO, VSCO, FER oppure FEST
+   - mapFile: nome del file KMZ nella cartella mappe
+
+   Non occorre inserire tutte le fermate intermedie.
+   ============================================================ */
+const ORARI = {
+  // ----------------------------------------------------------
+  // LUNEDÌ - VENERDÌ
+  // ----------------------------------------------------------
+  weekday: [
+  {
+    "id": "FER-001",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "05:30",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2965",
+    "type": "FER",
+    "mapFile":"BRE Aut - OME Pro, GUS (MON IV Nov).kmz"
+  },
+  {
+    "id": "FER-002",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "06:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "VSCO",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "FER-003",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "06:30",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2970",
+    "type": "VSCO",
+    "mapFile":"BRE Aut - MON Par, ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "FER-004",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "06:30",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2972",
+    "type": "SCO",
+    "mapFile":"BRE Aut - MON Par, OME Cer, ROD Del, ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "FER-005",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Marconi (Loc. Martignago)",
+    "departureTime": "06:33",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "SCO",
+    "mapFile":"BRE Aut - OME Val, OME Pro, GUS (OME Mar).kmz"
+  },
+  {
+    "id": "FER-006",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "06:45",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2975",
+    "type": "SCO",
+    "mapFile":"BRE Aut - GUS, Cas, AbbTar, Lun (OME Pro).kmz"
+  },
+  {
+    "id": "FER-007",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "06:40",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2974",
+    "type": "SCO",
+    "mapFile":"BRE Aut - MON Par, OME Pro, ROD Moi, Cas, AbbTar, Lun (MON IV Nov).kmz"
+  },
+  {
+    "id": "FER-008",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "06:55",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "SCO",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "FER-009",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "06:55",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2976",
+    "type": "SCO",
+    "mapFile":"BRE Aut - GUS, Cas, AbbTar, Ive (MON IV Nov).kmz"
+  },
+  {
+    "id": "FER-010",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "07:15",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2977",
+    "type": "VSCO",
+    "mapFile":"BRE Aut - GUS, Ive(Tan. Ovest) (OME Pro).kmz"
+  },
+  {
+    "id": "FER-011",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "07:20",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2971",
+    "type": "FER",
+    "mapFile":"BRE Aut - MON Par, OME Cer, ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "FER-012",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Marconi (Loc. Martignago)",
+    "departureTime": "08:18",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2967",
+    "type": "FER",
+    "mapFile":"BRE Aut - OME Val, OME Pro, ROD Del, GUS (OME Mar).kmz"
+  },
+  {
+    "id": "FER-013",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "09:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2964",
+    "type": "FER",
+    "mapFile":"BRE Aut - ROD Moi (OME Pro).kmz"
+  },
+  {
+    "id": "FER-014",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "09:45",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2965",
+    "type": "FER",
+    "mapFile":"BRE Aut - OME Pro, GUS (MON IV Nov).kmz"
+  },
+  {
+    "id": "FER-015",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "10:40",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "FER-016",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "11:40",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "FER-017",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "11:35",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2970",
+    "type": "FER",
+    "mapFile":"BRE Aut - MON Par, ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "FER-018",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "12:30",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2977",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS, Ive (OME Pro).kmz"
+  },
+  {
+    "id": "FER-019",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Marconi (Loc. Martignago)",
+    "departureTime": "13:23",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2968",
+    "type": "FER",
+    "mapFile":"BRE Aut - OME Val, OME Pro, ROD Del, ROD Moi (OME Mar).kmz"
+  },
+  {
+    "id": "FER-020",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "13:35",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (MON IV Nov).kmz"
+  },
+  {
+    "id": "FER-021",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "14:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "FER-022",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "15:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "FER-023",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "15:35",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2966",
+    "type": "FER",
+    "mapFile":"BRE Aut - OME Pro, ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "FER-024",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "16:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "FER-025",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "17:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2964",
+    "type": "FER",
+    "mapFile":"BRE Aut - ROD Moi (OME Pro).kmz"
+  },
+  {
+    "id": "FER-026",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "17:40",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2969",
+    "type": "FER",
+    "mapFile":"BRE Aut - MON Par, GUS (MON IV Nov).kmz"
+  },
+  {
+    "id": "FER-027",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "18:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "FER-028",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Marconi (Loc. Martignago)",
+    "departureTime": "19:23",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2967",
+    "type": "FER",
+    "mapFile":"BRE Aut - OME Val, OME Pro, ROD Del, GUS (OME Mar).kmz"
+  },
+  {
+    "id": "FER-029",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "19:50",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2964",
+    "type": "FER",
+    "mapFile":"BRE Aut - ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "FER-030",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "20:40",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "FER-031",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "21:40",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "FER-032",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "06:10",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "SCO",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "FER-033",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "06:25",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2955",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi, ROD Del, OME Pro.kmz"
+  },
+  {
+    "id": "FER-034",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "07:25",
+    "destination": "OME, via Marconi (Loc. Martignago)",
+    "veletta": "2957",
+    "type": "FER",
+    "mapFile":"OME Mar - GUS, OME Pro, OME Val.kmz"
+  },
+  {
+    "id": "FER-035",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "08:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "FER-036",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "08:25",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2951",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi.kmz"
+  },
+  {
+    "id": "FER-037",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "09:15",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "FER-038",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "10:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "FER-039",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "10:40",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2953",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi, OME Pro.kmz"
+  },
+  {
+    "id": "FER-040",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "11:25",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "FER-041",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "12:25",
+    "destination": "OME, via Marconi (Loc. Martignago)",
+    "veletta": "2957",
+    "type": "FER",
+    "mapFile":"OME Mar - GUS, OME Pro, OME Val.kmz"
+  },
+  {
+    "id": "FER-042",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "12:30",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2956",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi, ROD Del, OME Cer, MON Par.kmz"
+  },
+  {
+    "id": "FER-043",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Cantore (Ist. Castelli)",
+    "departureTime": "13:05",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2962",
+    "type": "SCO",
+    "mapFile":"OME Pro - BRE AbbTar, Ive, GUS (BRE Can).kmz"
+  },
+  {
+    "id": "FER-044",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "13:25",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "VSCO",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "FER-045",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "13:25",
+    "destination": "OME, via Marconi (Loc. Martignago)",
+    "veletta": "2957",
+    "type": "SCO",
+    "mapFile":"OME Mar - GUS, OME Pro, OME Val.kmz"
+  },
+  {
+    "id": "FER-046",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "13:30",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2951",
+    "type": "VSCO",
+    "mapFile":"MON IV Nov - ROD Moi.kmz"
+  },
+  {
+    "id": "FER-047",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "13:30",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2956",
+    "type": "SCO",
+    "mapFile":"MON IV Nov - ROD Moi, ROD Del, OME Cer, MON Par.kmz"
+  },
+  {
+    "id": "FER-048",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Cantore (Ist. Castelli)",
+    "departureTime": "14:05",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2962",
+    "type": "SCO",
+    "mapFile":"OME Pro - BRE AbbTar, Ive, GUS (BRE Can).kmz"
+  },
+  {
+    "id": "FER-049",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "14:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2959",
+    "type": "VSCO",
+    "mapFile":"OME Pro - BRE Ive, GUS.kmz"
+  },
+  {
+    "id": "FER-050",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "14:25",
+    "destination": "OME, via Marconi (Loc. Martignago)",
+    "veletta": "2957",
+    "type": "SCO",
+    "mapFile":"OME Mar - GUS, OME Pro, OME Val.kmz"
+  },
+  {
+    "id": "FER-051",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "14:30",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2952",
+    "type": "VSCO",
+    "mapFile":"MON IV Nov - ROD Moi, MON Par.kmz"
+  },
+  {
+    "id": "FER-052",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "14:30",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2956",
+    "type": "SCO",
+    "mapFile":"MON IV Nov - ROD Moi, ROD Del, OME Cer, MON Par.kmz"
+  },
+  {
+    "id": "FER-053",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "15:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "FER-054",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "16:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2959",
+    "type": "FER",
+    "mapFile":"OME Pro - BRE Ive, GUS.kmz"
+  },
+  {
+    "id": "FER-055",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "16:35",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2953",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi, OME Pro.kmz"
+  },
+  {
+    "id": "FER-056",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "17:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "FER-057",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "18:20",
+    "destination": "OME, via Marconi (Loc. Martignago)",
+    "veletta": "2957",
+    "type": "FER",
+    "mapFile":"OME Mar - GUS, OME Pro, OME Val.kmz"
+  },
+  {
+    "id": "FER-058",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "18:45",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2956",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi, ROD Del, OME Cer, MON Par.kmz"
+  },
+  {
+    "id": "FER-059",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "19:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "FER-060",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "20:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "FER-061",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "20:40",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2951",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi.kmz"
+  },
+  {
+    "id": "FER-062",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "21:25",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "FER-063",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "22:25",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2959",
+    "type": "FER",
+    "mapFile":"OME Pro - BRE Ive, GUS.kmz"
+  }
+],
+
+  // ----------------------------------------------------------
+  // SABATO
+  // ----------------------------------------------------------
+  saturday: [
+  {
+    "id": "SAB-001",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "05:30",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2965",
+    "type": "FER",
+    "mapFile":"BRE Aut - OME Pro, GUS (MON IV Nov).kmz"
+  },
+  {
+    "id": "SAB-002",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "06:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "VSCO",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-003",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "06:30",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2970",
+    "type": "VSCO",
+    "mapFile":"BRE Aut - MON Par, ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "SAB-004",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "06:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2972",
+    "type": "SCO",
+    "mapFile":"BRE Aut - MON Par, OME Cer, ROD Del, ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "SAB-005",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Marconi (Loc. Martignago)",
+    "departureTime": "06:43",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2977",
+    "type": "SCO",
+    "mapFile":"BRE Aut - OME Val, OME Pro, GUS, Ive (OME Mar).kmz"
+  },
+  {
+    "id": "SAB-006",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "06:40",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2974",
+    "type": "SCO",
+    "mapFile":"BRE Aut - MON Par, OME Pro, ROD Moi, Cas, AbbTar, Lun (MON IV Nov).kmz"
+  },
+  {
+    "id": "SAB-007",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "06:55",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2975",
+    "type": "SCO",
+    "mapFile":"BRE Aut - GUS, Cas, AbbTar, Lun (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-008",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "07:15",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2977",
+    "type": "VSCO",
+    "mapFile":"BRE Aut - GUS, Ive(Tan. Ovest) (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-009",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "07:20",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2971",
+    "type": "FER",
+    "mapFile":"BRE Aut - MON Par, OME Cer, ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "SAB-010",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Marconi (Loc. Martignago)",
+    "departureTime": "08:18",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2967",
+    "type": "FER",
+    "mapFile":"BRE Aut - OME Val, OME Pro, ROD Del, GUS (OME Mar).kmz"
+  },
+  {
+    "id": "SAB-011",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "09:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2964",
+    "type": "FER",
+    "mapFile":"BRE Aut - ROD Moi (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-012",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "09:45",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2965",
+    "type": "FER",
+    "mapFile":"BRE Aut - OME Pro, GUS (MON IV Nov).kmz"
+  },
+  {
+    "id": "SAB-013",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "10:40",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-014",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "11:40",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-015",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "11:35",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2970",
+    "type": "FER",
+    "mapFile":"BRE Aut - MON Par, ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "SAB-016",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "12:30",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2977",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS, Ive (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-017",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "13:00",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "SCO",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-018",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Marconi (Loc. Martignago)",
+    "departureTime": "13:23",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2968",
+    "type": "FER",
+    "mapFile":"BRE Aut - OME Val, OME Pro, ROD Del, ROD Moi (OME Mar).kmz"
+  },
+  {
+    "id": "SAB-019",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "13:35",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (MON IV Nov).kmz"
+  },
+  {
+    "id": "SAB-020",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "14:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-021",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "15:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-022",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "15:35",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2966",
+    "type": "FER",
+    "mapFile":"BRE Aut - OME Pro, ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "SAB-023",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "16:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-024",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "17:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2964",
+    "type": "FER",
+    "mapFile":"BRE Aut - ROD Moi (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-025",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "17:40",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2969",
+    "type": "FER",
+    "mapFile":"BRE Aut - MON Par, GUS (MON IV Nov).kmz"
+  },
+  {
+    "id": "SAB-026",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "18:25",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-027",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Marconi (Loc. Martignago)",
+    "departureTime": "19:23",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2967",
+    "type": "FER",
+    "mapFile":"BRE Aut - OME Val, OME Pro, ROD Del, GUS (OME Mar).kmz"
+  },
+  {
+    "id": "SAB-028",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "19:50",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2964",
+    "type": "FER",
+    "mapFile":"BRE Aut - ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "SAB-029",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "20:40",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-030",
+    "direction": "Brescia Autostazione",
+    "departureStop": "OME, via Provinciale (Campo sportivo)",
+    "departureTime": "21:40",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2963",
+    "type": "FER",
+    "mapFile":"BRE Aut - GUS (OME Pro).kmz"
+  },
+  {
+    "id": "SAB-031",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "06:25",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2955",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi, ROD Del, OME Pro.kmz"
+  },
+  {
+    "id": "SAB-032",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "07:25",
+    "destination": "OME, via Marconi (Loc. Martignago)",
+    "veletta": "2957",
+    "type": "FER",
+    "mapFile":"OME Mar - GUS, OME Pro, OME Val.kmz"
+  },
+  {
+    "id": "SAB-033",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "08:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "SAB-034",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "08:25",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2951",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi.kmz"
+  },
+  {
+    "id": "SAB-035",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "09:15",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "SAB-036",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "10:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "SAB-037",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "10:40",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2953",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi, OME Pro.kmz"
+  },
+  {
+    "id": "SAB-038",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "11:25",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "SAB-039",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Cantore (Ist. Castelli)",
+    "departureTime": "12:05",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2961",
+    "type": "SCO",
+    "mapFile":"OME Pro - BRE AbbTar, GUS (BRE Can).kmz"
+  },
+  {
+    "id": "SAB-040",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "12:25",
+    "destination": "OME, via Marconi (Loc. Martignago)",
+    "veletta": "2957",
+    "type": "FER",
+    "mapFile":"OME Mar - GUS, OME Pro, OME Val.kmz"
+  },
+  {
+    "id": "SAB-041",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "12:30",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2956",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi, ROD Del, OME Cer, MON Par.kmz"
+  },
+  {
+    "id": "SAB-042",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Oberdan (Ist. Abba/Tartaglia)",
+    "departureTime": "13:10",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2960",
+    "type": "SCO",
+    "mapFile":"OME Pro - GUS (BRE Obe).kmz"
+  },
+  {
+    "id": "SAB-043",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "13:25",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "VSCO",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "SAB-044",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "13:25",
+    "destination": "OME, via Marconi (Loc. Martignago)",
+    "veletta": "2957",
+    "type": "SCO",
+    "mapFile":"OME Mar - GUS, OME Pro, OME Val.kmz"
+  },
+  {
+    "id": "SAB-045",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "13:30",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2951",
+    "type": "VSCO",
+    "mapFile":"MON IV Nov - ROD Moi.kmz"
+  },
+  {
+    "id": "SAB-046",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "13:30",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2956",
+    "type": "SCO",
+    "mapFile":"MON IV Nov - ROD Moi, ROD Del, OME Cer, MON Par.kmz"
+  },
+  {
+    "id": "SAB-047",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "14:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2959",
+    "type": "FER",
+    "mapFile":"OME Pro - BRE Ive, GUS.kmz"
+  },
+  {
+    "id": "SAB-048",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "14:30",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2952",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi, MON Par.kmz"
+  },
+  {
+    "id": "SAB-049",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "15:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "SAB-050",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "16:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2959",
+    "type": "FER",
+    "mapFile":"OME Pro - BRE Ive, GUS.kmz"
+  },
+  {
+    "id": "SAB-051",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "16:35",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2953",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi, OME Pro.kmz"
+  },
+  {
+    "id": "SAB-052",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "17:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "SAB-053",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "18:20",
+    "destination": "OME, via Marconi (Loc. Martignago)",
+    "veletta": "2957",
+    "type": "FER",
+    "mapFile":"OME Mar - GUS, OME Pro, OME Val.kmz"
+  },
+  {
+    "id": "SAB-054",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "18:45",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2956",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi, ROD Del, OME Cer, MON Par.kmz"
+  },
+  {
+    "id": "SAB-055",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "19:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "SAB-056",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "20:20",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "SAB-057",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "20:40",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2951",
+    "type": "FER",
+    "mapFile":"MON IV Nov - ROD Moi.kmz"
+  },
+  {
+    "id": "SAB-058",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "21:25",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2958",
+    "type": "FER",
+    "mapFile":"OME Pro - GUS.kmz"
+  },
+  {
+    "id": "SAB-059",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "22:25",
+    "destination": "OME, via Provinciale (Campo sportivo)",
+    "veletta": "2959",
+    "type": "FER",
+    "mapFile":"OME Pro - BRE Ive, GUS.kmz"
+  }  
+],
+
+  // ----------------------------------------------------------
+  // FESTIVI
+  // ----------------------------------------------------------
+  holiday: [
+  {
+    "id": "FEST-001",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "07:30",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2965",
+    "type": "FEST",
+    "mapFile":"BRE Aut - OME Pro, GUS (MON IV Nov).kmz"
+  },
+  {
+    "id": "FEST-002",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "10:00",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2966",
+    "type": "FEST",
+    "mapFile":"BRE Aut - OME Pro, ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "FEST-003",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "14:30",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2965",
+    "type": "FEST",
+    "mapFile":"BRE Aut - OME Pro, GUS (MON IV Nov).kmz"
+  },
+  {
+    "id": "FEST-004",
+    "direction": "Brescia Autostazione",
+    "departureStop": "MONTICELLI, via IV Novembre (Cimitero)",
+    "departureTime": "17:00",
+    "destination": "BRESCIA, via Solferino (Autostazione)",
+    "veletta": "2966",
+    "type": "FEST",
+    "mapFile":"BRE Aut - OME Pro, ROD Moi (MON IV Nov).kmz"
+  },
+  {
+    "id": "FEST-005",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "08:30",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2954",
+    "type": "FEST",
+    "mapFile":"MON IV Nov - GUS, OME Pro.kmz"
+  },
+  {
+    "id": "FEST-006",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "11:00",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2953",
+    "type": "FEST",
+    "mapFile":"MON IV Nov - ROD Moi, OME Pro.kmz"
+  },
+  {
+    "id": "FEST-007",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "15:30",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2953",
+    "type": "FEST",
+    "mapFile":"MON IV Nov - ROD Moi, OME Pro.kmz"
+  },
+  {
+    "id": "FEST-008",
+    "direction": "Ome – Monticelli Brusati",
+    "departureStop": "BRESCIA, via Solferino (Autostazione)",
+    "departureTime": "18:00",
+    "destination": "MONTICELLI, via IV Novembre (Cimitero)",
+    "veletta": "2954",
+    "type": "FEST",
+    "mapFile":"MON IV Nov - GUS, OME Pro.kmz"
+  }
+  ]
+};
+
+/* ============================================================
+   GEOMETRIE DELLE MAPPE
+   Dati generati dai KMZ originali. In genere non occorre modificarli.
+   ============================================================ */
+// ============================================================
+// ELEMENTI DELLA PAGINA E MAPPA
+// ============================================================
+const dir = document.getElementById('direction');
+const stop = document.getElementById('stop');
+const dayType = document.getElementById('dayType');
+const body = document.getElementById('results');
+const count = document.getElementById('count');
+
+const map = L.map('map').setView([45.62, 10.15], 11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '© OpenStreetMap'
+}).addTo(map);
+let routeLayer = null;
+
+// Cache condivisa: ogni file KMZ viene scaricato e convertito una sola volta.
+const mapCache = new Map();
+
+// Carica il KMZ assegnato alla corsa e ne disegna il tracciato.
+async function drawRoute(fileName) {
+  if (routeLayer) {
+    map.removeLayer(routeLayer);
+    routeLayer = null;
+  }
+
+  if (!fileName) {
+    document.getElementById('maptitle').textContent =
+      'Nessun percorso associato a questa corsa';
+    return;
+  }
+
+  document.getElementById('maptitle').textContent = 'Caricamento percorso…';
+
+  try {
+    let geojson;
+
+    if (mapCache.has(fileName)) {
+      geojson = await mapCache.get(fileName);
+    } else {
+      const loadPromise = (async () => {
+        const response = await fetch(`mappe/${encodeURIComponent(fileName)}`);
+        if (!response.ok) {
+          throw new Error(`File non trovato (${response.status}): ${fileName}`);
+        }
+
+        const buffer = await response.arrayBuffer();
+        const zip = await JSZip.loadAsync(buffer);
+        const kmlFile = Object.values(zip.files).find(file =>
+          !file.dir && file.name.toLowerCase().endsWith('.kml')
+        );
+
+        if (!kmlFile) {
+          throw new Error(`Nel file ${fileName} non è presente un KML`);
+        }
+
+        const kmlText = await kmlFile.async('text');
+        const kmlDocument = new DOMParser().parseFromString(
+          kmlText,
+          'application/xml'
+        );
+
+        if (kmlDocument.querySelector('parsererror')) {
+          throw new Error(`Il KML contenuto in ${fileName} non è valido`);
+        }
+
+        return toGeoJSON.kml(kmlDocument);
+      })();
+
+      // Conserva anche la Promise: clic rapidi sulla stessa variante non
+      // avviano download duplicati.
+      mapCache.set(fileName, loadPromise);
+      try {
+        geojson = await loadPromise;
+      } catch (error) {
+        mapCache.delete(fileName);
+        throw error;
+      }
+    }
+
+    routeLayer = L.geoJSON(geojson, {
+      style: {
+        color: '#0786c9',
+        weight: 5,
+        opacity: 0.88
+      },
+      pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
+        radius: 5,
+        color: '#075b91',
+        fillColor: '#ffffff',
+        fillOpacity: 1,
+        weight: 2
+      }),
+      onEachFeature: (feature, layer) => {
+        const properties = feature.properties || {};
+        const title = properties.name || fileName;
+        const description = properties.description || '';
+        layer.bindPopup(`<b>${esc(title)}</b><br>${esc(description)}`);
+      }
+    }).addTo(map);
+
+    const bounds = routeLayer.getBounds();
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [25, 25] });
+    }
+
+    document.getElementById('maptitle').textContent =
+      fileName.replace(/\.kmz$/i, '');
+    requestAnimationFrame(() => map.invalidateSize());
+
+  } catch (error) {
+    console.error('Errore durante il caricamento del KMZ:', error);
+    document.getElementById('maptitle').textContent =
+      'Impossibile caricare il percorso';
+  }
+}
+
+// Fermate selezionabili per ciascuna direzione.
+const START_STOPS = {
+  'Brescia Autostazione': [
+    'OME, via Provinciale (Campo sportivo)',
+    'OME, via Marconi (Loc. Martignago)',
+    'MONTICELLI, via IV Novembre (Cimitero)'
+  ],
+  'Ome – Monticelli Brusati': [
+    'BRESCIA, via Solferino (Autostazione)',
+    'BRESCIA, via Cantore (Ist. Castelli)',
+    'BRESCIA, via Oberdan (Ist. Abba/Tartaglia)'
+  ]
+};
+
+// Funzione per mostrare in sicurezza il testo nella tabella.
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[character]));
+}
+
+// Restituisce le corse della giornata e della direzione selezionate.
+function activeTrips() {
+  return (ORARI[dayType.value] || []).filter(corsa =>
+    corsa.direction === dir.value
+  );
+}
+
+// Aggiorna l'elenco delle sole fermate di partenza ammesse.
+function populateStops() {
+  const fermate = START_STOPS[dir.value] || [];
+  stop.innerHTML = '<option value="">Seleziona una fermata</option>' +
+    fermate.map(fermata => `<option value="${esc(fermata)}">${esc(fermata)}</option>`).join('');
+
+  body.innerHTML = '<tr><td colspan="6"><div class="empty">Seleziona una fermata per vedere le corse.</div></td></tr>';
+  count.textContent = '';
+}
+
+// Mostra esclusivamente le corse che partono dalla fermata selezionata.
+function render() {
+  const fermata = stop.value;
+  body.innerHTML = '';
+
+  if (!fermata) {
+    count.textContent = 'Seleziona una fermata per visualizzare le corse.';
+    body.innerHTML = '<tr><td colspan="6"><div class="empty">Seleziona una fermata per vedere le corse.</div></td></tr>';
+    return;
+  }
+
+  const corse = activeTrips()
+    .filter(corsa => corsa.departureStop === fermata)
+    .sort((a, b) => a.departureTime.localeCompare(b.departureTime));
+
+  const nomeGiorno = {
+    weekday: 'lunedì–venerdì',
+    saturday: 'sabato',
+    holiday: 'festivo'
+  }[dayType.value] || '';
+
+  count.textContent = `${corse.length} corse in partenza da ${fermata} · ${nomeGiorno}`;
+
+  corse.forEach(corsa => {
+    const row = document.createElement('tr');
+    row.innerHTML = `
+      <td><span class="tag">LS029</span></td>
+      <td>${esc(corsa.departureStop)}</td>
+      <td><strong>${esc(corsa.departureTime)}</strong></td>
+      <td>${esc(corsa.destination || '—')}</td>
+      <td>${esc(corsa.type || '—')}</td>
+      <td>${esc(corsa.veletta || '—')}</td>
+    `;
+
+    row.addEventListener('click', () => {
+      document.querySelectorAll('#results tr')
+        .forEach(item => item.classList.remove('active'));
+
+      row.classList.add('active');
+
+      const fileName = corsa.mapFile || corsa.mapName || '';
+      document.getElementById('maptitle').textContent =
+        `Corsa LS029 · ${corsa.departureTime}`;
+
+      drawRoute(fileName);
+      requestAnimationFrame(() => map.invalidateSize());
+    });
+
+    body.append(row);
+  });
+
+  if (corse.length === 0) {
+    body.innerHTML = '<tr><td colspan="6"><div class="empty">Nessuna corsa in partenza da questa fermata nel giorno selezionato.</div></td></tr>';
+  }
+}
+
+dir.addEventListener('change', populateStops);
+stop.addEventListener('change', render);
+dayType.addEventListener('change', () => {
+  const descrizioni = {
+    weekday: 'Orario invernale lunedì–venerdì.',
+    saturday: 'Orario del sabato.',
+    holiday: 'Orario dei giorni festivi.'
+  };
+  document.getElementById('dayInfo').textContent = descrizioni[dayType.value];
+  render();
+});
+
+populateStops();
+</script></body></html>
