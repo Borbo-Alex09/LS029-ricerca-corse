@@ -6,7 +6,7 @@
 
 ## Descrizione del progetto
 
-**LS029 · Ricerca corse** è un'applicazione web sviluppata per facilitare la consultazione degli orari e dei percorsi delle corse appartenenti alla linea extraurbana LS029, operante nell'area di Brescia, Monticelli Brusati e Ome.
+**LS029 · Ricerca corse** è un'applicazione web sviluppata per facilitare la consultazione degli orari e dei percorsi delle corse appartenenti alla linea extraurbana LS029, operante nell'area di Brescia, Gussago, Rodengo Saiano, Ome e Monticelli Brusati.
 
 Il progetto nasce con l'obiettivo di rendere più immediata la ricerca delle corse, consentendo di individuare rapidamente le partenze da una determinata fermata e di visualizzare graficamente il percorso associato a ciascun servizio.
 
